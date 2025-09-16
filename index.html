@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Multi‑Machine Noise Calculator</title>
+  <style>
+    :root{
+      --bg: #f6f9fb;
+      --card: #ffffff;
+      --accent: #1f6feb;
+      --muted: #6b778c;
+      --success: #16a34a;
+      --danger: #ef4444;
+      --glass: rgba(31,111,235,0.08);
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,#eaf2ff 0%,var(--bg) 60%);color:#0f172a}
+    .container{max-width:920px;margin:36px auto;padding:20px}
+    .card{background:var(--card);border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,0.06);padding:18px}
+    header{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+    .logo{width:56px;height:56px;border-radius:10px;background:var(--glass);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--accent);font-size:20px}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:6px 0 0;color:var(--muted);font-size:14px}
+    table{width:100%;border-collapse:collapse;margin-top:14px}
+    th,td{padding:10px;text-align:left;border-bottom:1px solid #eef2f7}
+    th{font-size:13px;color:var(--muted)}
+    input[type="number"]{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef8;font-size:14px}
+    .btn{display:inline-flex;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+    .btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(31,111,235,0.12)}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .result{margin-top:16px;padding:12px;border-radius:10px;background:linear-gradient(90deg,rgba(31,111,235,0.06),rgba(22,163,74,0.03));display:flex;justify-content:space-between;align-items:center}
+    .result .val{font-size:20px;font-weight:700;color:var(--accent)}
+    .hint{font-size:13px;color:var(--muted)}
+    .small{font-size:12px;color:var(--muted)}
+    .footer{margin-top:16px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px}
+    .error{color:var(--danger);font-weight:600}
+    .success{color:var(--success);font-weight:600}
+    @media(max-width:640px){header{flex-direction:column;align-items:flex-start}.result{flex-direction:column;gap:8px}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <header>
+        <div class="logo">HSE</div>
+        <div>
+          <h1>Multi‑Machine Noise Calculator</h1>
+          <p class="lead">Hitung total level kebisingan gabungan (dB) dari beberapa mesin. Input per‑mesin (dB), klik <strong>Calculate</strong>.</p>
+        </div>
+      </header>
+
+      <div id="app">
+        <div style="overflow:auto">
+          <table id="machinesTable" aria-describedby="table-desc">
+            <thead>
+              <tr><th style="width:6%">#</th><th style="width:54%">Nama Mesin</th><th style="width:20%">Level (dB)</th><th style="width:20%">Aksi</th></tr>
+            </thead>
+            <tbody id="tbody">
+              <!-- rows injected -->
+            </tbody>
+          </table>
+        </div>
+
+        <div class="actions">
+          <button class="btn" id="addBtn">➕ Add Machine</button>
+          <button class="btn ghost" id="resetBtn">🔁 Reset</button>
+          <button class="btn" id="calcBtn">🧮 Calculate</button>
+          <button class="btn ghost" id="exportBtn">📄 Export CSV</button>
+        </div>
+
+        <div id="message" class="small" style="margin-top:10px"></div>
+
+        <div class="result" id="resultCard" style="display:none">
+          <div>
+            <div class="hint">Total Combined Noise Level</div>
+            <div class="val" id="totalDb">-- dB</div>
+            <div class="small">Formula used: <code>LT = 10·log10(Σ 10^(Li/10))</code></div>
+          </div>
+          <div style="text-align:right">
+            <div class="hint">Exposure guidance</div>
+            <div id="guidance" class="small">--</div>
+          </div>
+        </div>
+
+        <div class="footer">
+          <div>Built by Rivaldy — HSE Project</div>
+          <div class="small">Tip: masukkan level mesin dalam satuan dB(A) jika tersedia.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const tbody = document.getElementById('tbody');
+  const addBtn = document.getElementById('addBtn');
+  const calcBtn = document.getElementById('calcBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const exportBtn = document.getElementById('exportBtn');
+  const message = document.getElementById('message');
+  const resultCard = document.getElementById('resultCard');
+  const totalDbEl = document.getElementById('totalDb');
+  const guidanceEl = document.getElementById('guidance');
+
+  function createRow(index, name='', value=''){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${index}</td>
+      <td><input type="text" class="mname" placeholder="Mesin ${index}" value="${name}" /></td>
+      <td><input type="number" step="0.1" min="-20" max="200" class="mval" placeholder="e.g. 85" value="${value}" /></td>
+      <td><button class="btn ghost removeBtn">🗑 Remove</button></td>
+    `;
+    tbody.appendChild(tr);
+    tr.querySelector('.removeBtn').addEventListener('click',()=>{ tr.remove(); refreshIndex(); });
+  }
+
+  function refreshIndex(){
+    [...tbody.querySelectorAll('tr')].forEach((tr,i)=> tr.cells[0].innerText = i+1);
+  }
+
+  function resetAll(){
+    tbody.innerHTML='';
+    for(let i=0;i<3;i++) createRow(i+1, `Mesin ${i+1}`, i? (80 + i*2) : 85 );
+    message.innerText='Ready — ubah nilai mesin lalu klik Calculate.';
+    resultCard.style.display='none';
+  }
+
+  function showError(txt){
+    message.innerHTML = `<span class="error">${txt}</span>`;
+    setTimeout(()=>{ if(message) message.innerText=''; },4000);
+  }
+
+  function calculateCombined(){
+    const vals = [...tbody.querySelectorAll('.mval')].map(i=>i.value.trim()).filter(x=>x!=='').map(Number);
+    if(vals.length===0) return showError('Masukkan minimal 1 level kebisingan.');
+    if(vals.some(v=>isNaN(v) || v<-20 || v>200)) return showError('Nilai dB tidak valid. Pastikan angka antara -20 sampai 200.');
+
+    // Σ 10^(Li/10)
+    const sum = vals.reduce((acc,Li)=> acc + Math.pow(10, Li / 10), 0);
+    const total = 10 * Math.log10(sum);
+    totalDbEl.innerText = total.toFixed(2) + ' dB';
+    resultCard.style.display = 'flex';
+
+    // basic guidance
+    if(total >= 85) guidanceEl.innerHTML = `<span class="error">High risk — Engineering control & hearing protection required</span>`;
+    else if(total >= 75) guidanceEl.innerHTML = `<span class="success">Moderate risk — consider controls & HPD</span>`;
+    else guidanceEl.innerHTML = `Low risk`;
+  }
+
+  function exportCSV(){
+    const rows = [...tbody.querySelectorAll('tr')].map((tr,i)=>{
+      const name = tr.querySelector('.mname').value || `Mesin ${i+1}`;
+      const val = tr.querySelector('.mval').value || '';
+      return [i+1, name, val];
+    });
+    let csv = 'No,Name,Level_dB\n' + rows.map(r=> r.join(',')).join('\n');
+    const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'noise_machines.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  addBtn.addEventListener('click', ()=>{ createRow(tbody.children.length+1); refreshIndex(); });
+  calcBtn.addEventListener('click', calculateCombined);
+  resetBtn.addEventListener('click', resetAll);
+  exportBtn.addEventListener('click', exportCSV);
+
+  // init default rows
+  resetAll();
+
+})();
+</script>
+</body>
+</html>
